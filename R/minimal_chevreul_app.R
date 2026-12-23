@@ -270,7 +270,7 @@ minimalChevreulApp <- function(single_cell_sce = NULL,
                 title = "Recalculating Embedding",
                 "This process may take a minute or two!"
             ))
-            object <- changeEmbedParams( "changeembed",
+            changeEmbedParams( "changeembed",
                 object
             )
             removeModal()

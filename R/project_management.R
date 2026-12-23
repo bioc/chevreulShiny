@@ -44,17 +44,10 @@ create_proj_matrix <- function(proj_list) {
 #' @return a SingleCellExperiment object
 #'
 subset_by_colData <- function(colData_path, object) {
-    upload_colData <- read_csv(colData_path, col_names = "sample_id") |>
-        filter(!is.na(sample_id) & !sample_id == "sample_id") |>
-        mutate(name = sample_id) |>
-        column_to_rownames("sample_id") |>
-        identity()
-
-    upload_cells <- rownames(upload_colData)
+    upload_cells <- read_csv(colData_path, col_names = FALSE, 
+                             show_col_types = FALSE)[[1]]
 
     object <- object[, colnames(object) %in% upload_cells]
-
-    colData(object) <- merge(colData(object), upload_colData, by = "row.names")
 
     return(object)
 }
@@ -90,4 +83,22 @@ load_alabaster_path <- function(proj_dir = getwd(), prefix = "unfiltered") {
 load_alabaster_from_proj <- function(proj_dir, ...) {
     alabaster_file <- load_alabaster_path(proj_dir, ...)
     alabaster_file <- readObject(alabaster_file)
+}
+
+#' Update cell metadata from a csv file
+#'
+#' @param csv_path csv with cell names in the first column
+#' @param object A SingleCellExperiment object
+#'
+#' @return a SingleCellExperiment object with metadata from the file
+#' @noRd
+update_metadata_from_csv <- function(csv_path, object) {
+    meta <- as.data.frame(read_csv(csv_path, show_col_types = FALSE))
+    rows <- match(colnames(object), meta[[1]])
+    if (anyNA(rows)) {
+        stop(sum(is.na(rows)), " cells are missing from the metadata file")
+    }
+    rownames(meta) <- meta[[1]]
+
+    set_colData(object, meta[rows, -1, drop = FALSE])
 }

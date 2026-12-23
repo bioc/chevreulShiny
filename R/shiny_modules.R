@@ -522,13 +522,18 @@ changeEmbedParamsui <- function(id) {
 #' @noRd
 changeEmbedParams <- function(id, object) {
     moduleServer(id, function(input, output, session) {
-        object <- RunUMAP(object(),
-            dims = as.numeric(input$dims),
-            reduction = "PCA", min.dist = input$minDist,
-            negative.sample.rate = input$negativeSampleRate
-        )
-
-        return(object)
+        req(object())
+        reduction <- intersect(c("PCA", "corrected"), 
+                               reducedDimNames(object()))[1]
+        req(!is.na(reduction))
+        dims <- intersect(as.numeric(input$dims),
+                          seq_len(ncol(reducedDim(object(), reduction))))
+        req(length(dims) > 1)
+        object(runUMAP(object(),
+            dimred = reduction, n_dimred = dims,
+            min_dist = input$minDist,
+            negative_sample_rate = input$negativeSampleRate
+        ))
     })
 }
 
@@ -586,21 +591,6 @@ plotDimRed <- function(id, object, plot_types, featureType,
                        organism_type, reductions) {
     moduleServer(id, function(input, output, session) {
         ns <- session$ns
-        output$myPanel <- renderUI({
-            req()
-            lev <- sort(unique(input$select))
-            cols <- gg_fill_hue(length(lev))
-
-            # New IDs "colX1" so that it partly coincide with input$select...
-            lapply(seq_along(lev), function(i) {
-                colourInput(
-                    inputId = paste0("col", lev[i]),
-                    label = paste0("Choose colour for ", lev[i]),
-                    value = cols[i]
-                )
-            })
-        })
-
         observe({
             req(object())
             updateSelectizeInput(session, "embedding",
@@ -638,16 +628,18 @@ plotDimRed <- function(id, object, plot_types, featureType,
             req(object())
             req(input$embedding)
             if (length(input$plottype) > 1) {
-                cross_plot_sce <- unite_metadata(object(), input$plottype)
+                group_bys <- intersect(input$plottype,
+                                       colnames(colData(object())))
+                req(group_bys)
+                cross_plot_sce <- unite_metadata(object(), group_bys)
 
-                newcolname <- paste(input$plottype, collapse = "_")
-                cross_plot_sce[[newcolname]] <- Idents(cross_plot_sce)
+                newcolname <- paste(group_bys, collapse = "_by_")
 
                 selected_plot(newcolname)
 
                 plot_colData_on_embedding(cross_plot_sce,
                     dims = c(input$dim1, input$dim2),
-                    embedding = input$embedding, group = NULL,
+                    embedding = input$embedding, group = newcolname,
                     point_size = input$dotSize,
                     return_plotly = TRUE
                 )
@@ -860,8 +852,7 @@ cells_selected <- function(input) {
 diffex <- function(id, object, featureType, selected_cells,
                    tests = c(
                        "t-test" = "t", "wilcoxon rank-sum test" = "wilcox",
-                       "Likelihood-ratio test (bimodal)" = "bimod",
-                       "MAST" = "MAST"
+                       "binomial test" = "binom"
                    )) {
     moduleServer(id, function(input, output, session) {
         ns <- session$ns
@@ -987,20 +978,15 @@ diffex <- function(id, object, featureType, selected_cells,
 
         cluster_list <- reactive({
             if (input$diffex_scheme == "louvain") {
-                sce_meta <-
-                    get_colData(object())[[paste0(
-                        DefaultAssay(object()),
-                        "_snn_res.",
-                        input$objectResolution
-                    )]]
-                cluster1_cells <- rownames(
-                    sce_meta[sce_meta == input$cluster1, , drop = FALSE]
+                clusters <- object()[[paste0(
+                    experiment(), "_snn_res.", input$objectResolution)]]
+                list(
+                    cluster1 = colnames(object())[
+                        which(clusters == input$cluster1)],
+                    cluster2 = colnames(object())[
+                        which(clusters == input$cluster2)]
                 )
-                cluster2_cells <- rownames(
-                    sce_meta[sce_meta == input$cluster2, , drop = FALSE]
-                )
-                list(cluster1 = cluster1_cells, cluster2 = cluster2_cells)
-            } else if (input$diffex_scheme == "feature") {
+            } else if (input$diffex_scheme == "custom") {
                 list(cluster1 = custom_cluster1(), cluster2 = custom_cluster2())
             }
         })
@@ -1219,27 +1205,6 @@ plotReadCount <- function(id, object, plot_types) {
                 )
             }
         })
-    })
-}
-
-#' Cell Cycle Score UI
-#'
-#' @noRd
-ccScoreui <- function(id) {
-    tagList()
-}
-
-#' Cell Cycle Score
-#'
-#'
-#' @noRd
-ccScore <- function(id) {
-    moduleServer(id, function(input, output, session) {
-        output$rplot1 <- renderPlot({
-            req(object())
-            plot_ridge(object(), features = input$feature)
-        })
-        plotOutput("rplot1", height = 750)
     })
 }
 
@@ -1653,7 +1618,6 @@ reformatMetadataDRui <- function(id) {
             hidden(actionButton(ns("sync"), label = NULL, icon = icon("sync"))),
             dataOutputUI(ns("output-active")),
             dataOutputUI(ns("output-update"), icon = "file-download"),
-            hidden(actionButton(ns("cut"), label = NULL, icon = icon("cut"))),
             dataEditUI(ns("edit1"))
         ) |>
             default_helper(type = "markdown", content = "reformatMetadata")
@@ -1765,7 +1729,7 @@ reformatMetadataDR <- function(id, object,
                     return(NULL)
                 }
 
-                object(set_colData(object(), read_csv(inFile$datapath)))
+                object(update_metadata_from_csv(inFile$datapath, object()))
             } else if (input$updateMethod == "spreadsheet") {
                 reformatted_sce <-
                     propagate_spreadsheet_changes(values$data_active, object())
@@ -1823,22 +1787,6 @@ reformatMetadataDR <- function(id, object,
                 c(list(x_edit, save_as), write_args)
             )
         }
-
-        observeEvent(input$cut, {
-            if (values$cut) {
-                values$cut <- FALSE
-                updateButton(session, "cut", NULL,
-                    block = FALSE,
-                    style = "danger"
-                )
-            } else {
-                values$cut <- TRUE
-                updateButton(session, "cut", NULL,
-                    block = FALSE,
-                    style = "success"
-                )
-            }
-        })
 
         return(object)
     })
