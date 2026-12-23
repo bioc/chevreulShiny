@@ -3,7 +3,7 @@
 #' @param object A SingleCellExperiment object
 #' @param group_bys A feature or variable to combine
 #'
-#' @return a SingleCellExperiment object with Idents formed from concatenation of group_bys
+#' @return a SingleCellExperiment object with an added column that joins group_bys
 #' @export
 #'
 #' @examples
@@ -12,16 +12,13 @@
 #' data(small_example_dataset)
 #' unite_metadata(small_example_dataset, "Mutation_Status")
 #'
-unite_metadata <-
-    function(object, group_bys) {
-        newcolname <- paste(group_bys, collapse = "_by_")
-        newdata <- colData(object)[group_bys] |>
-            as.data.frame() |>
-            unite(!!newcolname, any_of(group_bys)) |>
-            deframe()
-        
-        return(object)
-    }
+unite_metadata <- function(object, group_bys) {
+    newcolname <- paste(group_bys, collapse = "_by_")
+    values <- lapply(group_bys, function(x) as.character(object[[x]]))
+    object[[newcolname]] <- factor(do.call(paste, c(values, sep = "_")))
+
+    return(object)
+}
 
 #' Get Transcripts in object
 #'

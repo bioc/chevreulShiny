@@ -535,7 +535,7 @@ chevreulApp <-
                 title = "Recalculating Embedding",
                 "This process may take a minute or two!"
             ))
-            object <- changeEmbedParams( "changeembed",
+            changeEmbedParams( "changeembed",
                 object
             )
             removeModal()
@@ -586,7 +586,9 @@ chevreulApp <-
         output$sessionId <- renderText(paste0("Session id: ", sessionId))
         session$onSessionEnded(function() {
             cat(paste0("Ended: ", sessionId))
-            observe(dbConnect(con()))
+            # con is lazy, so this may be the first attempt to connect
+            connection <- tryCatch(isolate(con()), error = function(e) NULL)
+            if (!is.null(connection)) dbDisconnect(connection)
         })
     }
 

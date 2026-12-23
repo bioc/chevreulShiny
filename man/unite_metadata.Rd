@@ -12,7 +12,7 @@ unite_metadata(object, group_bys)
 \item{group_bys}{A feature or variable to combine}
 }
 \value{
-a SingleCellExperiment object with Idents formed from concatenation of group_bys
+a SingleCellExperiment object with an added column that joins group_bys
 }
 \description{
 Unite metadata
